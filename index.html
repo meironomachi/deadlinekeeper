@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>마감지킴이 — 과제·마감 관리</title>
+<link rel="stylesheet" as="style" crossorigin
+  href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<style>
+  /* ===== 디자인 토큰 (색깔/글꼴 한 곳에서 관리) ===== */
+  :root {
+    --bg: #ecebf5;
+    --surface: #ffffff;
+    --ink: #1a2030;
+    --muted: #6b7280;
+    --line: #e4e3ef;
+    --brand: #4263eb;
+    --brand-soft: #eaeefe;
+    --urgent: #e03131;   /* 마감 임박/지남 */
+    --soon: #e8870c;     /* 곧 마감 */
+    --ok: #2f9e44;       /* 여유 있음/완료 */
+    --done-bg: #f3f4f6;
+    --radius: 14px;
+    --mono: ui-monospace, "SF Mono", "Menlo", monospace;
+    --sans: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
+
+  /* ===== 헤더 ===== */
+  header.top { margin-bottom: 22px; }
+  header.top h1 { font-size: 26px; font-weight: 800; margin: 0; letter-spacing: -0.5px; }
+  header.top p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+
+  /* ===== 다음 마감 (가장 급한 한 건) ===== */
+  .next { background: var(--ink); color: #fff; border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 18px; display: flex; align-items: center;
+    justify-content: space-between; gap: 16px; }
+  .next .label { font-size: 12px; letter-spacing: 1px; color: #aeb4c2; text-transform: uppercase; }
+  .next .title { font-size: 18px; font-weight: 700; margin-top: 2px; }
+  .next .meta { font-size: 13px; color: #c4c9d4; margin-top: 2px; }
+  .next .dday { font-family: var(--mono); font-size: 30px; font-weight: 700; white-space: nowrap; }
+  .next.empty { background: var(--surface); color: var(--muted); border: 1px dashed var(--line);
+    justify-content: center; font-size: 14px; }
+
+  /* ===== 요약 대시보드 ===== */
+  .dash { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px; text-align: center; }
+  .stat .num { font-family: var(--mono); font-size: 24px; font-weight: 700; }
+  .stat .cap { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .progress { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; margin-bottom: 22px; }
+  .progress .row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .bar { height: 8px; background: var(--done-bg); border-radius: 99px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--ok); width: 0; transition: width .4s ease; }
+
+  /* ===== 과제 추가 폼 ===== */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 14px; font-weight: 700; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  input[type="text"], input[type="datetime-local"], select, textarea {
+    width: 100%; font-family: var(--sans); font-size: 14px; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+  textarea { resize: vertical; min-height: 44px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .prio { display: flex; gap: 8px; }
+  .prio button { flex: 1; padding: 9px; border: 1px solid var(--line); background: #fff;
+    border-radius: 9px; font-family: var(--sans); font-size: 13px; cursor: pointer; color: var(--muted); }
+  .prio button.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+  .form-err { color: var(--urgent); font-size: 13px; margin: 4px 0 10px; min-height: 18px; }
+  .submit { width: 100%; background: var(--brand); color: #fff; border: none; border-radius: 9px;
+    padding: 12px; font-family: var(--sans); font-size: 15px; font-weight: 700; cursor: pointer; }
+  .submit:hover { filter: brightness(1.05); }
+
+  /* ===== 도구 막대 (검색/정렬/필터) ===== */
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 24px 0 14px; }
+  .tools input[type="text"] { flex: 1; min-width: 160px; }
+  .tools select { width: auto; }
+  .chips { display: flex; gap: 6px; }
+  .chip { padding: 7px 14px; border: 1px solid var(--line); background: #fff; border-radius: 99px;
+    font-size: 13px; cursor: pointer; color: var(--muted); }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  /* ===== 과제 목록 ===== */
+  ul.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; display: flex; gap: 14px; align-items: flex-start; }
+  .item.done { background: var(--done-bg); }
+  .item.done .name { text-decoration: line-through; color: var(--muted); }
+  .check { width: 22px; height: 22px; border: 2px solid var(--line); border-radius: 7px; cursor: pointer;
+    flex-shrink: 0; margin-top: 2px; background: #fff; display: grid; place-items: center; }
+  .check.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .item .body { flex: 1; min-width: 0; }
+  .item .name { font-weight: 700; font-size: 15px; }
+  .item .sub { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .dot { width: 8px; height: 8px; border-radius: 99px; display: inline-block; }
+  .tag { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+  .tag.high { background: #ffe3e3; color: var(--urgent); }
+  .tag.low { background: #ebfbee; color: var(--ok); }
+  .memo { font-size: 13px; color: var(--muted); margin-top: 6px; white-space: pre-wrap; }
+  .badge { font-family: var(--mono); font-weight: 700; font-size: 15px; white-space: nowrap; flex-shrink: 0; text-align: right; }
+  .badge small { display: block; font-family: var(--sans); font-size: 11px; font-weight: 500; color: var(--muted); }
+  .badge.u { color: var(--urgent); }
+  .badge.s { color: var(--soon); }
+  .badge.o { color: var(--ok); }
+  .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .acts button { font-family: var(--sans); font-size: 12px; color: var(--muted); background: none;
+    border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  .acts button:hover { color: var(--ink); border-color: var(--muted); }
+  .empty-list { text-align: center; color: var(--muted); padding: 40px 0; font-size: 14px; }
+
+  @media (max-width: 520px) {
+    .dash { grid-template-columns: repeat(3, 1fr); }
+    .two { grid-template-columns: 1fr; }
+    .next { flex-direction: column; align-items: flex-start; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>마감지킴이</h1>
+    <p>흩어진 과제 마감을 한 곳에. 가까운 순서로, 놓치지 않게.</p>
+  </header>
+
+  <!-- 다음 마감 -->
+  <div id="next" class="next empty">등록된 과제가 없어요. 아래에서 첫 과제를 추가해 보세요.</div>
+
+  <!-- 요약 -->
+  <div class="dash">
+    <div class="stat"><div class="num" id="s-today">0</div><div class="cap">오늘 마감</div></div>
+    <div class="stat"><div class="num" id="s-week">0</div><div class="cap">이번 주 마감</div></div>
+    <div class="stat"><div class="num" id="s-todo">0</div><div class="cap">남은 과제</div></div>
+  </div>
+  <div class="progress">
+    <div class="row"><span>진행률</span><span id="p-text">0%</span></div>
+    <div class="bar"><span id="p-bar"></span></div>
+  </div>
+
+  <!-- 추가 폼 -->
+  <div class="card">
+    <h2 id="form-title">새 과제 추가</h2>
+    <div class="field">
+      <label for="f-title">제목</label>
+      <input type="text" id="f-title" placeholder="예: 가족관계론 보고서" />
+    </div>
+    <div class="two">
+      <div class="field">
+        <label for="f-subject">과목</label>
+        <input type="text" id="f-subject" placeholder="예: 가족관계론" list="subjects" />
+        <datalist id="subjects"></datalist>
+      </div>
+      <div class="field">
+        <label for="f-due">마감 날짜·시간</label>
+        <input type="datetime-local" id="f-due" />
+      </div>
+    </div>
+    <div class="field">
+      <label>중요도</label>
+      <div class="prio" id="f-prio">
+        <button type="button" data-p="상">상</button>
+        <button type="button" data-p="중" class="on">중</button>
+        <button type="button" data-p="하">하</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="f-memo">메모 (선택)</label>
+      <textarea id="f-memo" placeholder="참고 사항이 있으면 적어두세요."></textarea>
+    </div>
+    <div class="form-err" id="f-err"></div>
+    <button class="submit" id="f-submit">추가하기</button>
+  </div>
+
+  <!-- 도구 막대 -->
+  <div class="tools">
+    <input type="text" id="search" placeholder="제목으로 검색" />
+    <select id="sort">
+      <option value="due">마감 가까운 순</option>
+      <option value="prio">중요한 순</option>
+      <option value="new">최근 추가 순</option>
+    </select>
+    <select id="subject-filter"><option value="">모든 과목</option></select>
+  </div>
+  <div class="tools" style="margin-top:0">
+    <div class="chips" id="status-chips">
+      <button class="chip on" data-s="todo">남은 것</button>
+      <button class="chip" data-s="done">끝낸 것</button>
+      <button class="chip" data-s="all">전체</button>
+    </div>
+  </div>
+
+  <!-- 목록 -->
+  <ul class="list" id="list"></ul>
+</div>
+
+<script>
+/* ============================================================
+   마감지킴이 — 동작 코드
+   데이터는 브라우저(localStorage)에 저장됩니다. 서버가 필요 없어요.
+   ============================================================ */
+
+const KEY = "magam_tasks_v1";
+
+// 저장된 과제 불러오기 (없으면 빈 배열)
+let tasks = JSON.parse(localStorage.getItem(KEY) || "[]");
+let editingId = null;                 // 수정 중인 과제 id (없으면 null)
+let filter = { status: "todo", subject: "", search: "", sort: "due" };
+let chosenPrio = "중";
+
+function save() { localStorage.setItem(KEY, JSON.stringify(tasks)); }
+
+// 과목 이름 → 일정한 색깔 (구분용 점)
+const COLORS = ["#4263eb","#7048e8","#1098ad","#e8590c","#2f9e44","#e64980","#f08c00","#495057"];
+function subjectColor(name) {
+  if (!name) return "#adb5bd";
+  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % COLORS.length;
+  return COLORS[h];
+}
+
+// 마감까지 남은 시간 → D-day 문구와 긴급도
+function dday(due) {
+  if (!due) return { text: "기한 없음", cls: "", urgency: 9 };
+  const now = new Date();
+  const target = new Date(due);
+  const diffMs = target - now;
+  const dayMs = 1000 * 60 * 60 * 24;
+  const diffDays = Math.ceil(diffMs / dayMs);
+  if (diffMs < 0) return { text: "지남", sub: "마감 지남", cls: "u", urgency: 0 };
+  if (diffMs < dayMs) {
+    const hrs = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60)));
+    return { text: "D-DAY", sub: hrs + "시간 내", cls: "u", urgency: 1 };
+  }
+  if (diffDays <= 3) return { text: "D-" + diffDays, sub: diffDays + "일 남음", cls: "s", urgency: 2 };
+  return { text: "D-" + diffDays, sub: diffDays + "일 남음", cls: "o", urgency: 3 };
+}
+
+function fmtDate(due) {
+  if (!due) return "기한 없음";
+  const d = new Date(due);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+}
+
+const prioRank = { "상": 0, "중": 1, "하": 2 };
+
+/* ---------- 화면 그리기 ---------- */
+function render() {
+  // 과목 목록(중복 제거) → 자동완성 + 필터에 반영
+  const subjects = [...new Set(tasks.map(t => t.subject).filter(Boolean))];
+  document.getElementById("subjects").innerHTML = subjects.map(s => `<option value="${esc(s)}">`).join("");
+  const sf = document.getElementById("subject-filter");
+  sf.innerHTML = `<option value="">모든 과목</option>` + subjects.map(s => `<option value="${esc(s)}"${filter.subject===s?" selected":""}>${esc(s)}</option>`).join("");
+
+  // 요약 통계
+  const now = new Date();
+  const todo = tasks.filter(t => !t.done);
+  const isToday = d => d && new Date(d).toDateString() === now.toDateString();
+  const within7 = d => { if (!d) return false; const diff = new Date(d) - now; return diff >= 0 && diff < 7 * 86400000; };
+  document.getElementById("s-today").textContent = todo.filter(t => isToday(t.due)).length;
+  document.getElementById("s-week").textContent = todo.filter(t => within7(t.due)).length;
+  document.getElementById("s-todo").textContent = todo.length;
+  const pct = tasks.length ? Math.round((tasks.filter(t => t.done).length / tasks.length) * 100) : 0;
+  document.getElementById("p-text").textContent = pct + "%";
+  document.getElementById("p-bar").style.width = pct + "%";
+
+  // 다음 마감 (안 끝났고 기한 있는 것 중 가장 가까운 것)
+  const upcoming = todo.filter(t => t.due).sort((a, b) => new Date(a.due) - new Date(b.due))[0];
+  const nextEl = document.getElementById("next");
+  if (upcoming) {
+    const d = dday(upcoming.due);
+    nextEl.className = "next";
+    nextEl.innerHTML = `<div><div class="label">다음 마감</div>
+      <div class="title">${esc(upcoming.title)}</div>
+      <div class="meta">${esc(upcoming.subject || "과목 없음")} · ${fmtDate(upcoming.due)}</div></div>
+      <div class="dday">${d.text}</div>`;
+  } else {
+    nextEl.className = "next empty";
+    nextEl.textContent = "기한이 정해진 남은 과제가 없어요.";
+  }
+
+  // 필터 + 정렬 적용
+  let shown = tasks.slice();
+  if (filter.status === "todo") shown = shown.filter(t => !t.done);
+  if (filter.status === "done") shown = shown.filter(t => t.done);
+  if (filter.subject) shown = shown.filter(t => t.subject === filter.subject);
+  if (filter.search) shown = shown.filter(t => t.title.toLowerCase().includes(filter.search.toLowerCase()));
+  if (filter.sort === "due") shown.sort((a, b) => (a.due ? new Date(a.due) : Infinity) - (b.due ? new Date(b.due) : Infinity));
+  else if (filter.sort === "prio") shown.sort((a, b) => prioRank[a.prio] - prioRank[b.prio]);
+  else shown.sort((a, b) => b.id - a.id);
+
+  // 목록 그리기
+  const list = document.getElementById("list");
+  if (!shown.length) {
+    list.innerHTML = `<li class="empty-list">표시할 과제가 없어요.</li>`;
+    return;
+  }
+  list.innerHTML = shown.map(t => {
+    const d = dday(t.due);
+    const prioClass = t.prio === "상" ? "high" : t.prio === "하" ? "low" : "";
+    return `<li class="item ${t.done ? "done" : ""}">
+      <div class="check ${t.done ? "on" : ""}" onclick="toggle(${t.id})" role="checkbox" aria-checked="${t.done}" tabindex="0">${t.done ? "✓" : ""}</div>
+      <div class="body">
+        <div class="name">${esc(t.title)}</div>
+        <div class="sub">
+          <span class="dot" style="background:${subjectColor(t.subject)}"></span>
+          <span>${esc(t.subject || "과목 없음")}</span>
+          <span class="tag ${prioClass}">중요도 ${t.prio}</span>
+          <span>${fmtDate(t.due)}</span>
+        </div>
+        ${t.memo ? `<div class="memo">${esc(t.memo)}</div>` : ""}
+        <div class="acts">
+          <button onclick="startEdit(${t.id})">수정</button>
+          <button onclick="remove(${t.id})">삭제</button>
+        </div>
+      </div>
+      ${t.done ? "" : `<div class="badge ${d.cls}">${d.text}<small>${d.sub || ""}</small></div>`}
+    </li>`;
+  }).join("");
+}
+
+// HTML 특수문자 안전 처리
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+
+/* ---------- 동작들 ---------- */
+function toggle(id) { const t = tasks.find(x => x.id === id); t.done = !t.done; save(); render(); }
+
+function remove(id) {
+  if (!confirm("이 과제를 삭제할까요?")) return;
+  tasks = tasks.filter(t => t.id !== id);
+  save(); render();
+}
+
+function startEdit(id) {
+  const t = tasks.find(x => x.id === id);
+  editingId = id;
+  document.getElementById("f-title").value = t.title;
+  document.getElementById("f-subject").value = t.subject || "";
+  document.getElementById("f-due").value = t.due || "";
+  document.getElementById("f-memo").value = t.memo || "";
+  setPrio(t.prio);
+  document.getElementById("form-title").textContent = "과제 수정";
+  document.getElementById("f-submit").textContent = "수정 저장";
+  document.getElementById("f-title").scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("f-title").focus();
+}
+
+function setPrio(p) {
+  chosenPrio = p;
+  document.querySelectorAll("#f-prio button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+}
+
+function submitForm() {
+  const title = document.getElementById("f-title").value.trim();
+  const subject = document.getElementById("f-subject").value.trim();
+  const due = document.getElementById("f-due").value;
+  const memo = document.getElementById("f-memo").value.trim();
+  const err = document.getElementById("f-err");
+
+  if (!title) { err.textContent = "제목을 적어주세요."; return; }
+  if (due && new Date(due) < new Date() && !editingId) {
+    if (!confirm("마감일이 이미 지났어요. 그래도 추가할까요?")) return;
+  }
+  err.textContent = "";
+
+  if (editingId) {
+    const t = tasks.find(x => x.id === editingId);
+    Object.assign(t, { title, subject, due, memo, prio: chosenPrio });
+    editingId = null;
+    document.getElementById("form-title").textContent = "새 과제 추가";
+    document.getElementById("f-submit").textContent = "추가하기";
+  } else {
+    tasks.push({ id: Date.now(), title, subject, due, memo, prio: chosenPrio, done: false });
+  }
+  save();
+  // 폼 비우기
+  document.getElementById("f-title").value = "";
+  document.getElementById("f-subject").value = "";
+  document.getElementById("f-due").value = "";
+  document.getElementById("f-memo").value = "";
+  setPrio("중");
+  render();
+}
+
+/* ---------- 이벤트 연결 ---------- */
+document.getElementById("f-submit").addEventListener("click", submitForm);
+document.querySelectorAll("#f-prio button").forEach(b => b.addEventListener("click", () => setPrio(b.dataset.p)));
+document.getElementById("search").addEventListener("input", e => { filter.search = e.target.value; render(); });
+document.getElementById("sort").addEventListener("change", e => { filter.sort = e.target.value; render(); });
+document.getElementById("subject-filter").addEventListener("change", e => { filter.subject = e.target.value; render(); });
+document.querySelectorAll("#status-chips .chip").forEach(c => c.addEventListener("click", () => {
+  filter.status = c.dataset.s;
+  document.querySelectorAll("#status-chips .chip").forEach(x => x.classList.toggle("on", x === c));
+  render();
+}));
+
+render();
+</script>
+</body>
+</html>
